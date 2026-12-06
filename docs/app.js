@@ -9,7 +9,7 @@
 
   /* ---------- Lưu tiến độ ---------- */
   var KEY = 'noi-tieng-trung-v1';
-  var S = { xp: 0, days: {}, best: {}, parts: {}, weak: {}, goal: 30, rate: 0.9, useSR: true, silentHits: 0 };
+  var S = { xp: 0, days: {}, best: {}, parts: {}, weak: {}, goal: 30, rate: 0.9, useSR: true, silentHits: 0, teacherVoice: true, talkRate: 1 };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
   function dkey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -51,6 +51,7 @@
     spkBig: '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
     mic: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     stop: '<svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    retry: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4"/></svg>',
     x: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
     flame: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#ffd24a"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>'
@@ -66,22 +67,45 @@
   var voices = [], warnedVoice = false;
   function loadVoices() { try { voices = speechSynthesis.getVoices(); } catch (e) { } }
   if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-  function say(text, slow) {
-    if (!('speechSynthesis' in window)) { toast('Máy này chưa đọc được tiếng Trung.'); return Promise.resolve(); }
+  var seqTok = 0, warnedVi = false;
+  function zhVoice() { return voices.find(function (v) { return /zh[-_]CN/i.test(v.lang); }) || voices.find(function (v) { return /^zh/i.test(v.lang) && !/HK|TW/i.test(v.lang); }); }
+  function viVoice() { return voices.find(function (v) { return /^vi([-_]|$)/i.test(v.lang); }); }
+  function utter(text, isZh, rate) {
     return new Promise(function (res) {
-      try { speechSynthesis.cancel(); } catch (e) { }
       var u = new SpeechSynthesisUtterance(text);
-      u.lang = 'zh-CN';
-      var v = voices.find(function (v) { return /zh[-_]CN/i.test(v.lang); }) || voices.find(function (v) { return /^zh/i.test(v.lang) && !/HK|TW/i.test(v.lang); });
-      if (v) u.voice = v;
-      else if (!warnedVoice && voices.length) { warnedVoice = true; toast('Máy chưa có giọng đọc tiếng Trung. Vào Cài đặt → Ngôn ngữ → Chuyển văn bản thành giọng nói để tải giọng tiếng Trung.'); }
-      u.rate = slow ? 0.6 : S.rate;
-      var t = setTimeout(res, 9000);
-      u.onend = u.onerror = function () { clearTimeout(t); res(); };
+      u.lang = isZh ? 'zh-CN' : 'vi-VN';
+      var v = isZh ? zhVoice() : viVoice(); try { if (v) u.voice = v; } catch (e) { }
+      u.rate = rate;
+      var done = false, fin = function () { if (!done) { done = true; clearTimeout(t); res(); } };
+      var t = setTimeout(fin, 3000 + text.length * (isZh ? 450 : 110));
+      u.onend = u.onerror = fin;
       speechSynthesis.speak(u);
     });
   }
-  function stopAudio() { try { speechSynthesis.cancel(); } catch (e) { } }
+  /* Đọc mẫu tiếng Trung. */
+  function say(text, slow) {
+    if (!('speechSynthesis' in window)) { toast('Máy này chưa đọc được tiếng Trung.'); return Promise.resolve(); }
+    seqTok++;
+    try { speechSynthesis.cancel(); } catch (e) { }
+    if (!zhVoice() && !warnedVoice && voices.length) { warnedVoice = true; toast('Máy chưa có giọng đọc tiếng Trung. Vào Cài đặt → Ngôn ngữ → Chuyển văn bản thành giọng nói để tải giọng tiếng Trung.'); }
+    return utter(text, true, slow ? 0.6 : S.rate);
+  }
+  /* Cô giảng: đọc lần lượt đoạn tiếng Việt và chữ Hán. */
+  async function speakSeq(parts, onEnd) {
+    if (!('speechSynthesis' in window)) { if (onEnd) onEnd(); return; }
+    var tok = ++seqTok;
+    try { speechSynthesis.cancel(); } catch (e) { }
+    var noVi = voices.length && !viVoice();
+    if (noVi && !warnedVi) { warnedVi = true; toast('Máy chưa có giọng đọc tiếng Việt nên cô chưa nói được. Vào Cài đặt → Ngôn ngữ → Chuyển văn bản thành giọng nói để tải giọng tiếng Việt.'); }
+    await new Promise(function (r) { setTimeout(r, 80); });
+    for (var i = 0; i < parts.length; i++) {
+      if (tok !== seqTok) break;
+      if (!parts[i].zh && noVi) continue;
+      await utter(parts[i].t, !!parts[i].zh, parts[i].zh ? 0.7 : S.talkRate);
+    }
+    if (onEnd) onEnd(tok === seqTok);
+  }
+  function stopAudio() { seqTok++; try { speechSynthesis.cancel(); } catch (e) { } }
 
   /* ---------- Ghi âm và nhận dạng ---------- */
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -154,10 +178,10 @@
     var it = sp.it, h = boxes(it, sp.res, sp.sel);
     h += '<p class="vi">' + esc(it.vi) + '</p>';
     h += '<div class="listen"><button class="btn" type="button" data-act="say">' + I.spk + ' Nghe</button><button class="btn" type="button" data-act="slow">' + I.spk + ' Nghe chậm</button></div>';
-    var rec = sp.phase === 'rec', busy = sp.phase === 'busy';
+    var rec = sp.phase === 'rec', busy = sp.phase === 'busy', model = sp.phase === 'model';
     h += '<div class="micwrap"><button class="mic' + (rec ? ' on' : '') + '" id="micBtn" type="button" data-act="mic" aria-label="' + (rec ? 'Dừng' : 'Bấm để nói') + '"' + (busy ? ' disabled' : '') + '>' + (rec ? I.stop : I.mic) + '</button>'
-      + '<b>' + (rec ? 'Đang nghe… chị nói đi' : busy ? 'Cô đang chấm…' : sp.res ? 'Bấm để nói lại' : 'Bấm rồi nói theo') + '</b>'
-      + '<small id="liveTxt" class="zh">' + (rec ? esc(sp.live) : 'Nói xong máy tự dừng và chấm điểm.') + '</small></div>';
+      + '<b>' + (rec ? 'Đang nghe… chị nói đi' : busy ? 'Cô đang chấm…' : model ? 'Nghe cô đọc mẫu…' : sp.res ? 'Bấm để nói lại' : 'Bấm rồi nói theo') + '</b>'
+      + '<small id="liveTxt" class="zh">' + (rec ? esc(sp.live) : model ? 'Cô đọc xong, micro tự bật, chị nói theo nhé.' : 'Nói xong máy tự dừng và chấm điểm.') + '</small></div>';
     if (sp.err) h += '<div class="err"><b>' + esc(sp.err.t) + '</b>' + esc(sp.err.d) + '</div>';
     if (sp.res) h += resultHTML(sp);
     return h;
@@ -166,6 +190,7 @@
     var r = sp.res, it = sp.it;
     var h = '<div class="result"><div class="scores">' + ring(r.pron) + '<div class="bars">' + bar('Thanh điệu', r.tone) + bar('Đúng âm', r.acc) + bar('Lưu loát', r.flu) + '</div></div>';
     h += '<div class="teacher"><div class="ava" aria-hidden="true">梅</div><div class="bubble"><div class="who">Cô Mai nhận xét</div>'
+      + ('speechSynthesis' in window ? '<button class="btn talk' + (sp.talking ? ' on' : '') + '" type="button" data-act="talk">' + (sp.talking ? I.stop.replace('width="30" height="30"', 'width="18" height="18"') + ' Dừng lời cô' : I.spk + ' Nghe cô giảng') + '</button>' : '')
       + r.comments.map(function (c) { return '<p class="k-' + c.kind + '">' + esc(c.text) + '</p>'; }).join('')
       + (r.heard != null && r.heard !== '' ? '<p class="heard">Máy nghe được: <span class="zh">' + esc(r.heard) + '</span></p>' : '')
       + (r.onlyChars ? '<p class="heard">Lần này máy chưa đo được cao độ giọng nên chỉ chấm theo chữ.</p>' : '')
@@ -223,7 +248,7 @@
     if (SP.phase === 'rec') { if (recCtl) recCtl.stop(); return; }
     if (SP.phase === 'busy') return;
     stopAudio();
-    var sp = SP; sp.phase = 'rec'; sp.err = null; sp.live = ''; sp.sel = -1;
+    var sp = SP; sp.phase = 'rec'; sp.err = null; sp.live = ''; sp.sel = -1; sp.talking = false;
     refreshSpeak();
     recCtl = record(function (lv) { var b = $('#micBtn'); if (b) b.style.setProperty('--lv', lv.toFixed(2)); }, function (t) { sp.live = t; var e = $('#liveTxt'); if (e) e.textContent = t; });
     recCtl.done.then(function (rec) {
@@ -242,6 +267,7 @@
           var voicedOk = r.track.segs.length > 0;
           if (!voicedOk && heard) { r.onlyChars = true; S.silentHits++; if (S.silentHits >= 2 && S.useSR) { S.useSR = false; toast('Máy không ghi được cao độ khi bật nhận dạng chữ, cô đã tắt nhận dạng chữ để chấm thanh điệu. Có thể bật lại trong mục Tôi.'); } save(); }
           sp.res = r; sp.err = null; noteScore(sp.it, r.pron);
+          if (S.teacherVoice) { refreshSpeak(); teacherTalk(sp); return; }
         }
         refreshSpeak();
       }, 30);
@@ -263,9 +289,27 @@
     if (act === 'say') { say(SP.it.zh, false); return true; }
     if (act === 'slow') { say(SP.it.zh, true); return true; }
     if (act === 'mic') { micPress(); return true; }
+    if (act === 'retry') { retry(); return true; }
+    if (act === 'talk') { if (SP.talking) { stopAudio(); SP.talking = false; refreshSpeak(); } else teacherTalk(SP); return true; }
     if (act === 'cell') { var i = +el.dataset.i; SP.sel = SP.sel === i ? -1 : i; refreshSpeak(); return true; }
     if (act === 'saych') { say(SP.it.chars[+el.dataset.i], true); return true; }
     return false;
+  }
+  function teacherTalk(sp) {
+    if (!sp || !sp.res || !sp.res.speech) return;
+    sp.talking = true; refreshSpeak();
+    speakSeq(sp.res.speech, function () { if (SP === sp && sp.talking) { sp.talking = false; refreshSpeak(); } });
+  }
+  /* Tập lại: cô đọc mẫu, đọc xong tự bật micro cho chị nói. */
+  function retry() {
+    if (!SP || SP.phase === 'rec' || SP.phase === 'busy') return;
+    stopAudio();
+    var sp = SP; sp.res = null; sp.err = null; sp.sel = -1; sp.talking = false; sp.phase = 'model';
+    refreshSpeak(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    say(sp.it.zh, false).then(function () {
+      if (SP !== sp || sp.phase !== 'model') return;
+      sp.phase = 'idle'; setTimeout(function () { if (SP === sp && sp.phase === 'idle' && !sp.res) micPress(); }, 250);
+    });
   }
   function stopSpeak() { if (recCtl) { recCtl.stop(); recCtl = null; } SP = null; onSpeakChange = null; stopAudio(); }
 
@@ -340,7 +384,7 @@
     if (!f) { f = document.createElement('div'); f.id = 'foot'; document.body.appendChild(f); }
     f.hidden = false; var h = '', klass = 'foot';
     if (st.t === 'intro') h = '<button class="btn main wide" type="button" data-act="next">Tiếp tục</button>';
-    else if (st.t === 'speak') h = SP && SP.res ? '<button class="btn main wide" type="button" data-act="next">Tiếp tục</button>' : '<button class="btn wide" type="button" data-act="next">Bỏ qua, nói sau</button>';
+    else if (st.t === 'speak') h = SP && SP.res ? '<div class="row2"><button class="btn" type="button" data-act="retry">' + I.retry + ' Tập lại</button><button class="btn main" type="button" data-act="next">Tiếp tục</button></div>' : '<button class="btn wide" type="button" data-act="next">Bỏ qua, nói sau</button>';
     else if (!LS.checked) {
       var ready = st.t === 'arrange' ? st.ans.length === st.tiles.length : LS.pick != null;
       h = '<button class="btn main wide" type="button" data-act="check"' + (ready ? '' : ' disabled') + '>Kiểm tra</button>';
@@ -443,6 +487,8 @@
       + '<h2>Cài đặt</h2>'
       + '<div class="setrow"><span>Mục tiêu mỗi ngày</span><select id="goalSel">' + [10, 20, 30, 50, 80].map(function (g) { return '<option value="' + g + '"' + (S.goal === g ? ' selected' : '') + '>' + g + ' điểm</option>'; }).join('') + '</select></div>'
       + '<div class="setrow"><span>Tốc độ giọng đọc mẫu</span><select id="rateSel">' + [[0.7, 'Chậm'], [0.9, 'Vừa'], [1, 'Bình thường']].map(function (r) { return '<option value="' + r[0] + '"' + (S.rate === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>'
+      + '<div class="setrow"><span style="flex:1 1 200px">Cô đọc to lời nhận xét<br><small class="note">Sau khi chấm, cô Mai giảng bằng giọng nói tiếng Việt.</small></span><button class="sw" type="button" role="switch" data-act="tv" aria-checked="' + !!S.teacherVoice + '" aria-label="Cô đọc to lời nhận xét"></button></div>'
+      + '<div class="setrow"><span>Tốc độ cô giảng</span><select id="talkSel">' + [[0.85, 'Chậm'], [1, 'Vừa'], [1.15, 'Nhanh']].map(function (r) { return '<option value="' + r[0] + '"' + (S.talkRate === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>'
       + '<div class="setrow"><span style="flex:1 1 200px">Nhận dạng chữ khi chấm<br><small class="note">Kiểm tra chị nói đúng chữ. Nếu máy báo không đo được thanh điệu, hãy tắt mục này.</small></span><button class="sw" type="button" role="switch" data-act="sr" aria-checked="' + !!S.useSR + '" aria-label="Nhận dạng chữ"></button></div>'
       + '<div class="setrow"><span>Xóa toàn bộ tiến độ</span><button class="btn" type="button" data-act="reset">' + (resetArm ? 'Bấm lần nữa để xóa' : 'Xóa') + '</button></div>'
       + '<h2>Trò chuyện với giáo viên AI</h2><p>Muốn nói chuyện tự do, chị mở trang trò chuyện với cô Lý trong Claude (cần đăng nhập tài khoản Claude của anh):</p><a class="btn wide" href="' + CLAUDE_CHAT + '" target="_blank" rel="noopener">Mở trò chuyện trong Claude</a>'
@@ -451,6 +497,7 @@
     $('#app').innerHTML = h;
     $('#goalSel').onchange = function (e) { S.goal = +e.target.value; save(); };
     $('#rateSel').onchange = function (e) { S.rate = +e.target.value; save(); say('你好', false); };
+    $('#talkSel').onchange = function (e) { S.talkRate = +e.target.value; save(); speakSeq([{ t: 'Chào chị, cô Mai đây. Mình cùng luyện nói tiếng Trung nhé.' }]); };
   }
   var resetArm = false;
   var PR = null;
@@ -462,7 +509,8 @@
     $('#app').className = 'lesson'; $('#app').innerHTML = h; $('#tabbar').hidden = true;
     var f = document.getElementById('foot'); if (!f) { f = document.createElement('div'); f.id = 'foot'; document.body.appendChild(f); }
     f.className = 'foot'; f.hidden = false;
-    f.innerHTML = '<div class="pad"><div class="row2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><button class="btn" type="button" data-act="pprev">← Câu trước</button><button class="btn main" type="button" data-act="pnext">Câu sau →</button></div></div>';
+    var pf = function () { var ff = document.getElementById('foot'); if (!ff || !SP) return; ff.innerHTML = '<div class="pad"><div class="row2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">' + (SP.res ? '<button class="btn" type="button" data-act="retry">' + I.retry + ' Tập lại</button>' : '<button class="btn" type="button" data-act="pprev">← Câu trước</button>') + '<button class="btn main" type="button" data-act="pnext">Câu sau →</button></div></div>'; };
+    onSpeakChange = pf; pf();
     setTimeout(function () { if (SP && SP.it === PR.list[PR.i]) say(SP.it.zh, false); }, 250);
   }
 
@@ -497,6 +545,7 @@
       else { var it = ALL[el.dataset.id]; var un = UNITS.find(function (x) { return x.items.indexOf(it) >= 0; }); list = un ? un.items : [it]; i = list.indexOf(it); title = un ? un.name : 'Luyện nói'; if (LS && LS.finished) back = '#/'; }
       location.hash = '#/luyen'; practice(list, i, title, back); return;
     }
+    if (act === 'tv') { S.teacherVoice = !S.teacherVoice; save(); el.setAttribute('aria-checked', S.teacherVoice); return; }
     if (act === 'sr') { S.useSR = !S.useSR; S.silentHits = 0; save(); el.setAttribute('aria-checked', S.useSR); return; }
     if (act === 'reset') { if (!resetArm) { resetArm = true; me(); setTimeout(function () { resetArm = false; }, 5000); return; } resetArm = false; S.xp = 0; S.days = {}; S.best = {}; S.parts = {}; S.weak = {}; save(); toast('Đã xóa tiến độ.'); me(); return; }
   });

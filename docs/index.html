@@ -111,6 +111,7 @@ button.cell{cursor:pointer}
 .bubble{background:var(--paper);border:1px solid var(--line);border-radius:4px 16px 16px 16px;padding:12px 14px}
 .bubble .who{font-size:13px;color:var(--muted);font-weight:600}
 .bubble p{margin:6px 0}
+.bubble .talk{min-height:40px;padding:0 14px;font-size:14px;margin:6px 0 2px}
 .bubble p.k-good{color:var(--ok)}
 .bubble p.k-fix::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:8px;vertical-align:middle}
 .bubble p.k-note::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mid);margin-right:8px;vertical-align:middle}
@@ -150,7 +151,8 @@ button.cell{cursor:pointer}
 .foot.badf{background:color-mix(in srgb,var(--bad) 12%,var(--bg))}
 .foot .msg{font-weight:800;font-size:18px}
 .foot .msg small{display:block;font-weight:500;font-size:15px}
-.foot .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}
+.foot .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px}
+.foot .row2 .btn{white-space:nowrap;padding:0 12px}
 .fin{text-align:center;padding-top:40px}
 .fin .big{font-size:64px;color:var(--red);line-height:1}
 .fin h1{font-size:34px;margin:12px 0 6px;line-height:1.1}

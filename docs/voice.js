@@ -291,6 +291,7 @@
     var res = { pron: pron, tone: toneAvg, acc: acc, flu: flu, pauses: pauses, syl: syl, heard: heard ? heard.chars.join('') : null,
       track: { f0: Array.from(an.f0), ref: ref, hop: an.hop, segs: segs }, unit: unit, rawRuns: sg.raw };
     res.comments = teacher(res, items);
+    res.speech = speechParts(res, items);
     return res;
   }
 
@@ -325,11 +326,54 @@
     if (best.length && r.pron < 90 && best.length < n) out.push({ kind: 'good', text: 'Đọc hay: ' + best.slice(0, 3).map(function (s) { return s.ch; }).join(' ') + '. Giữ nguyên như vậy nhé.' });
     if (r.pron < 90) {
       var focus = probs.length ? probs.map(function (o) { return o.s.ch; }).join(', ') : '';
-      out.push({ kind: 'next', text: focus ? 'Bấm "Nghe chậm", chú ý chữ ' + focus + ', rồi nói lại một lần nữa.' : 'Bấm "Nghe chậm" rồi nói lại cho thật rõ nhé.' });
+      out.push({ kind: 'next', text: focus ? 'Bấm "Tập lại", nghe cô đọc mẫu, chú ý chữ ' + focus + ', rồi nói lại một lần nữa.' : 'Bấm "Tập lại" rồi nói lại cho thật rõ nhé.' });
     }
     return out;
   }
 
+  /* ---------- Lời cô giảng bằng giọng nói ----------
+     Trả về các đoạn để đọc lần lượt: đoạn tiếng Việt và đoạn chữ Hán (zh: true) đọc bằng giọng tiếng Trung. */
+  var TONE_SPOKEN = [
+    'Chữ này đọc nhẹ và ngắn thôi, không nhấn.',
+    'Thanh 1 thì chị giữ giọng cao và đều, kéo ngang ra, không lên cũng không xuống, giống như hát một nốt cao.',
+    'Thanh 2 giống dấu sắc trong tiếng Việt. Chị bắt đầu ở giọng vừa rồi đưa lên cao, giống khi đọc chữ "má".',
+    'Thanh 3 giống dấu hỏi trong tiếng Việt. Chị hạ giọng xuống thật thấp, giống khi đọc chữ "mả".',
+    'Thanh 4 giống dấu nặng nhưng mạnh hơn. Chị bắt đầu từ giọng cao rồi cho rơi mạnh xuống, thật dứt khoát, giống khi ra lệnh "Đi!".'
+  ];
+  function speechParts(r, items) {
+    var P = [], vi = function (t) { P.push({ t: t }); }, zh = function (t) { P.push({ t: t, zh: true }); };
+    vi('Chị được ' + r.pron + ' điểm.');
+    vi(r.pron >= 90 ? 'Rất tốt! Câu này chị nói gần như chuẩn rồi, cô khen chị.' : r.pron >= 75 ? 'Khá tốt! Chỉ còn một vài chỗ nhỏ thôi, cô chỉ cho chị nhé.' :
+      r.pron >= 55 ? 'Được rồi, nhưng còn mấy chỗ chị cần sửa. Chị nghe cô giải thích nhé.' : 'Câu này mình cần luyện thêm. Chị đừng lo, cô chỉ từng chỗ một nhé.');
+    var chars = items.map(function (it) { return it.ch; });
+    var probs = r.syl.map(function (s, i) { return { s: s, i: i }; }).filter(function (o) { return o.s.score != null && o.s.score < 75; })
+      .sort(function (a, b) { return a.s.score - b.s.score; }).slice(0, 2);
+    probs.forEach(function (o, k) {
+      var s = o.s, t = s.tone, sandhi = s.exp !== s.cite;
+      var demo = sandhi && o.i + 1 < chars.length ? chars[o.i] + chars[o.i + 1] : s.ch;
+      vi(k === 0 ? 'Đầu tiên là chữ' : 'Tiếp theo là chữ'); zh(s.ch);
+      if (s.heardOk === false) {
+        vi('Chữ này cô chưa nghe rõ. Chị chú ý ' + soundTip(s.py).replace(':', ',') + '.');
+      } else if (t && t.detected !== s.exp && t.margin > 0.5) {
+        vi('Chị đang đọc giọng ' + t.shape + ', nên nghe giống ' + TONE_NAME[t.detected] + '. Nhưng chữ này phải đọc ' + TONE_NAME[s.exp] + '.'
+          + (sandhi ? ' Vì nó đứng ngay trước một chữ thanh 3 khác, nên mình đổi thành thanh 2.' : ''));
+        vi(TONE_SPOKEN[s.exp]);
+      } else if (t) {
+        vi('Thanh điệu của chữ này chưa rõ ràng.'); vi(TONE_SPOKEN[s.exp]);
+      } else {
+        vi('Chữ này chưa chuẩn. ' + TONE_SPOKEN[s.exp]);
+      }
+      vi('Chị nghe cô đọc nhé.'); zh(demo); zh(demo);
+    });
+    var sandhiAll = r.syl.filter(function (s) { return s.exp !== s.cite && s.cite === 3; });
+    if (sandhiAll.length && !probs.some(function (o) { return o.s.exp !== o.s.cite; }) && sandhiAll.every(function (s) { return !s.tone || s.tone.detected === 2 || s.tone.score >= 70; }))
+      vi('Chỗ hai thanh 3 đứng liền nhau, chị đã đổi chữ đầu thành thanh 2, đúng rồi, giỏi lắm.');
+    if (r.pauses > 0) vi('Chị còn ngắt hơi ' + r.pauses + ' lần giữa câu. Lần sau chị nói liền một hơi, đều nhịp như cô đọc nhé.');
+    if (probs.length && r.pron < 90) vi('Những chữ còn lại chị đọc tốt rồi.');
+    vi(r.pron < 90 ? 'Bây giờ chị bấm nút Tập lại, nghe cô đọc mẫu, rồi nói lại một lần nữa nhé.' : 'Chị bấm nút Tiếp tục để sang câu tiếp theo nhé.');
+    return P;
+  }
+
   root.ZhVoice = { analyze: analyze, segment: segment, assess: assess, expectedTones: expectedTones, toneOf: toneOf, bare: bare, splitPy: splitPy, soundTip: soundTip,
-    TONE_NAME: TONE_NAME, TONE_HOW: TONE_HOW, resample: resample, TPL: TPL };
+    speechParts: speechParts, TONE_NAME: TONE_NAME, TONE_HOW: TONE_HOW, resample: resample, TPL: TPL };
 })(typeof window !== 'undefined' ? window : globalThis);
