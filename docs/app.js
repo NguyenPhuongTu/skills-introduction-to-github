@@ -186,23 +186,34 @@
     if (sp.res) h += resultHTML(sp);
     return h;
   }
+  function diagRows(d, tip) {
+    var ok = !d.fix;
+    return '<dl class="dg"><dt>Cần đọc</dt><dd>' + esc(cap(d.need || '')) + '.</dd>'
+      + '<dt>Chị đã đọc</dt><dd class="' + (ok ? 'ok' : 'bad') + '">' + esc(cap(d.did || '')) + '.</dd>'
+      + (d.fix ? '<dt>Cách sửa</dt><dd class="fx">' + esc(d.fix) + '</dd>' : '')
+      + '</dl>';
+  }
+  function cap(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+  function commentHTML(c) {
+    if (c.kind !== 'fix') return '<p class="k-' + c.kind + '">' + esc(c.text) + '</p>';
+    return '<div class="fixc"><div class="fh"><span class="zh">' + esc(c.ch) + '</span><span class="py">' + esc(c.py) + '</span><b style="color:' + col(c.score) + '">' + c.score + '</b>'
+      + '<button class="btn sm" type="button" data-act="saych" data-i="' + c.i + '" aria-label="Nghe chữ ' + esc(c.ch) + '">' + I.spk + '</button></div>'
+      + diagRows(c) + '</div>';
+  }
   function resultHTML(sp) {
     var r = sp.res, it = sp.it;
     var h = '<div class="result"><div class="scores">' + ring(r.pron) + '<div class="bars">' + bar('Thanh điệu', r.tone) + bar('Đúng âm', r.acc) + bar('Lưu loát', r.flu) + '</div></div>';
     h += '<div class="teacher"><div class="ava" aria-hidden="true">梅</div><div class="bubble"><div class="who">Cô Mai nhận xét</div>'
       + ('speechSynthesis' in window ? '<button class="btn talk' + (sp.talking ? ' on' : '') + '" type="button" data-act="talk">' + (sp.talking ? I.stop.replace('width="30" height="30"', 'width="18" height="18"') + ' Dừng lời cô' : I.spk + ' Nghe cô giảng') + '</button>' : '')
-      + r.comments.map(function (c) { return '<p class="k-' + c.kind + '">' + esc(c.text) + '</p>'; }).join('')
+      + r.comments.map(commentHTML).join('')
       + (r.heard != null && r.heard !== '' ? '<p class="heard">Máy nghe được: <span class="zh">' + esc(r.heard) + '</span></p>' : '')
       + (r.onlyChars ? '<p class="heard">Lần này máy chưa đo được cao độ giọng nên chỉ chấm theo chữ.</p>' : '')
       + '</div></div>';
     if (r.track.segs.length) h += '<div class="fig" id="graph" aria-label="Đường cao độ giọng chị so với thanh chuẩn"></div><div class="figcap"><span>Giọng chị</span><span class="e">Đường thanh chuẩn</span></div>';
     if (sp.sel >= 0 && r.syl[sp.sel]) {
-      var s = r.syl[sp.sel], t = s.tone;
-      h += '<div class="detail"><h3><span class="zh">' + esc(s.ch) + '</span> · <span class="t' + s.cite + '">' + esc(s.py) + '</span> · ' + (s.score == null ? '–' : s.score + ' điểm') + '</h3><ul>'
-        + '<li>Chữ này đọc ' + V.TONE_NAME[s.exp] + (s.exp !== s.cite ? ' (biến điệu từ thanh 3 vì đứng trước thanh 3)' : '') + ': ' + V.TONE_HOW[s.exp] + '.</li>'
-        + (t ? '<li>Chị đọc: ' + esc(t.shape) + (t.detected !== s.exp ? ', nghe giống ' + V.TONE_NAME[t.detected] : ', đúng hướng') + '.</li>' : '')
-        + (s.heardOk === false ? '<li>Máy chưa nghe ra chữ này.</li>' : s.heardAs ? '<li>Máy nghe thành "' + esc(s.heardAs) + '".</li>' : '')
-        + '<li>Mẹo: ' + esc(V.soundTip(s.py)) + '.</li></ul>'
+      var s = r.syl[sp.sel], d = s.diag || {};
+      h += '<div class="detail"><h3><span class="zh">' + esc(s.ch) + '</span> · <span class="t' + s.cite + '">' + esc(s.py) + '</span> · ' + (s.score == null ? '–' : s.score + ' điểm') + '</h3>'
+        + diagRows(d, true)
         + '<button class="btn" type="button" data-act="saych" data-i="' + sp.sel + '">' + I.spk + ' Nghe chữ này</button></div>';
     } else h += '<p class="note">Chạm vào từng ô chữ để xem cô giải thích chi tiết.</p>';
     return h + '</div>';

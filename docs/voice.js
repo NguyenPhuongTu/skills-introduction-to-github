@@ -200,7 +200,9 @@
     var score = Math.round(100 * Math.max(0, Math.min(1, 1 - (de - 0.5) / 2.6)));
     if (det !== expected && margin > 0.5) score = Math.min(score, Math.round(52 - Math.min(30, margin * 8)));
     else if (det !== expected) score = Math.min(score, 72);
-    return { score: Math.max(0, score), detected: det, shape: describe(k), contour: k, margin: margin };
+    var mn = Math.min.apply(null, k), mx = Math.max.apply(null, k);
+    return { score: Math.max(0, score), detected: det, shape: describe(k), contour: k, margin: margin,
+      m: { st: k[0], en: k[k.length - 1], mn: mn, mx: mx, mi: k.indexOf(mn), mean: mean(k), rng: mx - mn } };
   }
 
   /* ---------- Chấm cả câu ---------- */
@@ -219,15 +221,19 @@
     s: 'âm đầu s: gần "x" tiếng Việt', j: 'âm đầu j: gần "ch" tiếng Việt như trong "chi"', q: 'âm đầu q: như j nhưng bật mạnh hơi ra',
     x: 'âm đầu x: gần "x" tiếng Việt, môi dẹt', b: 'âm đầu b: gần "p" tiếng Việt, không phải "b"', d: 'âm đầu d: gần "t" tiếng Việt, không phải "đ"',
     g: 'âm đầu g: gần "c/k" tiếng Việt', p: 'âm đầu p: bật mạnh hơi ra', t: 'âm đầu t: bật mạnh hơi, gần "th"', k: 'âm đầu k: bật mạnh hơi ra',
-    h: 'âm đầu h: hơi xát từ cuống họng, gần "kh"'
+    h: 'âm đầu h: hơi xát từ cuống họng, gần "kh"', f: 'âm đầu f: răng trên chạm môi dưới, như "ph"', l: 'âm đầu l: như "l" tiếng Việt',
+    n: 'âm đầu n: như "n" tiếng Việt', m: 'âm đầu m: như "m" tiếng Việt', w: 'âm đầu w: tròn môi như "u"', y: 'âm đầu y: như "i" ngắn'
   };
   function finTip(f) {
     if (/ü|v/.test(f)) return 'vần ü: tròn môi như "u" nhưng lưỡi đọc "i"';
-    if (/^e(n|ng)?$/.test(f)) return 'vần e: đọc gần "ưa/ơ", không phải "e" tiếng Việt';
+    var T = { e: 'vần e: đọc gần "ưa/ơ", không phải "e" tiếng Việt', en: 'vần en: đọc gần "ân", kết thúc bằng "n"', eng: 'vần eng: đọc gần "âng", kết thúc bằng "ng"',
+      ou: 'vần ou: gần "âu"', ui: 'vần ui: đọc như "uây"', iu: 'vần iu: đọc như "iêu"', ao: 'vần ao: mở miệng to như "a" rồi khép tròn môi, gần "ao" tiếng Việt',
+      ai: 'vần ai: gần "ai" tiếng Việt', ei: 'vần ei: gần "ây"', an: 'vần an: gần "an", kết thúc bằng "n" (đầu lưỡi chạm lợi trên)', ang: 'vần ang: gần "ang", mở miệng to, kết thúc bằng "ng"',
+      in: 'vần in: gần "in", kết thúc bằng "n"', ing: 'vần ing: gần "inh", kết thúc bằng "ng"', ian: 'vần ian: đọc gần "iên", không phải "ian"', ie: 'vần ie: gần "iê"',
+      uo: 'vần uo: gần "ua/uô", tròn môi', a: 'vần a: mở miệng to, như "a"', o: 'vần o: tròn môi, gần "ua/ô"', u: 'vần u: tròn môi, như "u"', ong: 'vần ong: gần "ung", tròn môi',
+      iang: 'vần iang: gần "iang", kết thúc bằng "ng"', iao: 'vần iao: gần "eo/iêu", mở miệng rồi khép tròn môi', uan: 'vần uan: gần "oan"', un: 'vần un: gần "uân"' };
+    if (T[f]) return T[f];
     if (/ng$/.test(f)) return 'vần -ng: kết thúc bằng "ng", đừng đọc thành "-n"';
-    if (f === 'ou') return 'vần ou: gần "âu"';
-    if (f === 'ui') return 'vần ui: đọc như "uây"';
-    if (f === 'iu') return 'vần iu: đọc như "iêu"';
     return '';
   }
   function soundTip(py) { var p = splitPy(py); return INI_TIP[p.ini] || finTip(p.fin) || 'nghe chậm câu mẫu rồi bắt chước từng âm'; }
@@ -264,113 +270,181 @@
         for (var f = seg[0]; f < seg[1]; f++) if (an.f0[f] > 0) curve.push(12 * Math.log2(an.f0[f] / ref));
         tone = scoreTone(curve, exp[idx], { unit: unit, levelW: n > 2 ? 0.35 : 0.12, final: idx === n - 1 || it.brk, single: n === 1 });
       }
-      var heardOk = null, heardAs = '';
+      var heardOk = null, heardAs = '', hc = '', hp = '', guess = false;
       if (map) {
         heardOk = map[idx] >= 0;
-        if (heardOk && heard.chars[map[idx]] !== it.ch) heardAs = heard.chars[map[idx]];
-        if (!heardOk) heardAs = '';
+        if (heardOk) { hc = heard.chars[map[idx]]; hp = heard.pys[map[idx]]; if (hc !== it.ch) heardAs = hc; }
+        else if (heard.chars.length === n) { hc = heard.chars[idx]; hp = heard.pys[idx]; guess = true; }
       }
       var score;
       if (heardOk === false) score = tone ? Math.min(45, Math.round(tone.score * 0.45)) : 30;
       else if (heardOk === true) score = tone ? Math.min(Math.round(35 + tone.score * 0.65), tone.score < 60 ? 58 : 100) : 92;
       else score = tone ? tone.score : null;
-      return { ch: it.ch, py: it.py, cite: cite[idx], exp: exp[idx], seg: seg, tone: tone, heardOk: heardOk, heardAs: heardAs, score: score };
+      return { ch: it.ch, py: it.py, cite: cite[idx], exp: exp[idx], seg: seg, tone: tone, heardOk: heardOk, heardAs: heardAs, hc: hc, hp: hp, guess: guess,
+        dur: seg ? (seg[1] - seg[0]) * an.hop : null, final: idx === n - 1 || it.brk, score: score };
     });
+    var ctx = { n: n, unit: unit, single: n === 1, range: R };
+    syl.forEach(function (s) { s.diag = diagnose(s, ctx); });
 
     var scored = syl.filter(function (s) { return s.score != null; });
     var toneScored = syl.filter(function (s) { return s.tone; });
     var pron = scored.length ? Math.round(mean(scored.map(function (s) { return s.score; }))) : 0;
     var toneAvg = toneScored.length ? Math.round(mean(toneScored.map(function (s) { return s.tone.score; }))) : null;
     var acc = map ? Math.round(100 * syl.filter(function (s) { return s.heardOk; }).length / n) : null;
-    var flu = null, pauses = 0;
+    var flu = null, pauses = 0, rate = null;
     if (segs.length === n && n > 1) {
       for (var g = 0; g < n - 1; g++) if (!items[g].brk && (segs[g + 1][0] - segs[g][1]) * an.hop > 0.38) pauses++;
-      var dur = (segs[n - 1][1] - segs[0][0]) * an.hop, rate = n / Math.max(0.3, dur);
+      var dur = (segs[n - 1][1] - segs[0][0]) * an.hop; rate = n / Math.max(0.3, dur);
       flu = Math.round(Math.max(35, Math.min(100, 100 - pauses * 15 - (rate < 1.8 ? (1.8 - rate) * 30 : 0))));
     }
-    var res = { pron: pron, tone: toneAvg, acc: acc, flu: flu, pauses: pauses, syl: syl, heard: heard ? heard.chars.join('') : null,
+    var res = { pron: pron, tone: toneAvg, acc: acc, flu: flu, pauses: pauses, rate: rate, range: R, syl: syl, heard: heard ? heard.chars.join('') : null,
       track: { f0: Array.from(an.f0), ref: ref, hop: an.hop, segs: segs }, unit: unit, rawRuns: sg.raw };
     res.comments = teacher(res, items);
     res.speech = speechParts(res, items);
     return res;
   }
 
-  /* ---------- Lời nhận xét của cô giáo ---------- */
+  /* ---------- Chẩn đoán từng chữ: cần gì, chị đã đọc thế nào, sửa ra sao ---------- */
+  function pctOf(x, need) { return Math.max(0, Math.min(100, Math.round(x / need * 100))); }
+  function amount(x, u) { x = Math.abs(x); return x < 0.6 * u ? 'gần như không' : x < 1.3 * u ? 'một chút' : x < 2.5 * u ? 'khá rõ' : 'rất mạnh'; }
+  function levelWord(v, u) { return v > 1 * u ? 'cao' : v < -1 * u ? 'thấp' : 'vừa'; }
+  function needText(s) {
+    var t = s.exp;
+    var base = t === 1 ? 'thanh 1: giọng cao và giữ đều từ đầu đến cuối chữ'
+      : t === 2 ? 'thanh 2: giọng đi lên rõ ràng, từ giọng vừa lên cao (giống dấu sắc)'
+      : t === 3 ? (s.final ? 'thanh 3: hạ giọng xuống thật thấp, cuối chữ hơi nhấc lên (giống dấu hỏi)' : 'thanh 3 ở giữa câu: hạ giọng xuống thấp và trầm, không cần nhấc lên')
+      : t === 4 ? 'thanh 4: bắt đầu cao rồi rơi mạnh xuống thấp, dứt khoát' : 'thanh nhẹ: đọc ngắn và nhẹ';
+    if (s.exp !== s.cite && s.cite === 3) base += '. Chữ này vốn là thanh 3, nhưng đứng ngay trước một chữ thanh 3 khác nên phải đổi thành thanh 2';
+    return base;
+  }
+  function didText(t, ctx) {
+    var m = t.m, u = ctx.unit, rise = m.en - m.st, parts = [];
+    var dip = m.mi > 0 && m.mi < 7 && m.st - m.mn > 0.8 * u && m.en - m.mn > 0.8 * u;
+    if (m.rng < 1.0 * u) parts.push('giọng gần như đi ngang' + (ctx.single ? '' : ', ở mức ' + levelWord(m.mean, u)));
+    else if (dip) parts.push('giọng đi xuống rồi vòng lên');
+    else if (rise > 0) parts.push('giọng đi lên ' + amount(rise, u));
+    else parts.push('giọng đi xuống ' + amount(rise, u));
+    if (!ctx.single && m.rng >= 1.0 * u) parts.push('bắt đầu ở mức ' + levelWord(m.st, u));
+    return parts.join(', ');
+  }
+  // Chỉ nói cách sửa (hành động). Phần "chị đã đọc thế nào" đã nằm ở didText nên không nhắc lại ở đây.
+  function fixTone(s, ctx) {
+    var t = s.tone, m = t.m, u = ctx.unit, rise = m.en - m.st, lowEnough = m.mean < -0.6 * u;
+    var dip = m.mi > 0 && m.mi < 7 && m.st - m.mn > 0.8 * u && m.en - m.mn > 0.8 * u;
+    var p;
+    switch (s.exp) {
+      case 1:
+        if (rise < -1 * u) return 'Giữ nguyên độ cao từ đầu đến cuối chữ, như đang ngân một nốt nhạc, đừng thả giọng ở cuối.';
+        if (rise > 1 * u) return 'Chọn một độ cao rồi giữ phẳng, đừng nhấc giọng lên.';
+        if (!ctx.single && m.mean < 0.5 * u) return 'Nâng cả chữ lên cao hơn giọng nói thường của chị rồi giữ đều.';
+        return 'Giữ giọng cao và thật đều, kéo dài chữ một chút.';
+      case 2:
+        if (rise < -0.5 * u) return 'Làm ngược lại: bắt đầu ở giọng vừa rồi đẩy lên cao, như khi hỏi lại "Hả?".';
+        if (!ctx.single && m.st > 1 * u) return 'Bắt đầu thấp hơn một chút để còn chỗ đẩy giọng lên.';
+        p = pctOf(rise, 2 * u);
+        if (p < 20) return 'Đẩy giọng từ mức vừa lên cao ở cuối chữ, như khi hỏi lại "Hả?".';
+        if (rise < 1.5 * u) return 'Giọng mới lên được khoảng ' + p + '% so với cần. Kéo dài chữ hơn và đẩy giọng lên cao hẳn ở cuối chữ.';
+        return 'Cho giọng lên đều và rõ hơn nữa.';
+      case 3:
+        if (rise > 1 * u && !dip) return 'Hạ giọng xuống thấp nhất trước' + (s.final ? ', rồi mới nhấc nhẹ ở cuối.' : '; ở giữa câu thì không cần nhấc lên.');
+        if (rise < -1.5 * u && !ctx.single && m.st > 0.5 * u) return 'Bắt đầu ở giọng thấp hơn bình thường, hạ xuống chậm và trầm, đừng rơi từ trên cao xuống.';
+        if (m.rng < 1.0 * u && !ctx.single && !lowEnough) return 'Hạ giọng xuống thật trầm, thấp hơn hẳn giọng nói thường, như khi nói nhỏ.';
+        if (!ctx.single && !lowEnough) return 'Hạ trầm hơn nữa, xuống thấp hơn hẳn các chữ bên cạnh.';
+        if (ctx.single && !dip) return 'Đọc riêng một chữ thì sau khi hạ thấp phải vòng giọng lên ở cuối, như dấu hỏi tiếng Việt.';
+        return 'Hạ giọng xuống thấp và trầm hơn nữa.';
+      case 4:
+        if (rise > 0.5 * u) return 'Làm ngược lại: bắt đầu cao rồi rơi mạnh xuống, như khi ra lệnh "Đi!".';
+        if (!ctx.single && m.st < 0.3 * u) return 'Bắt đầu cao hơn rồi cho giọng rơi hết xuống thấp.';
+        p = pctOf(-rise, 3.5 * u);
+        if (p < 20) return 'Bắt đầu cao rồi cho giọng rơi mạnh, dứt khoát xuống thấp, như khi ra lệnh "Đi!".';
+        if (-rise < 2.5 * u) return 'Giọng mới rơi được khoảng ' + p + '% so với cần. Rơi mạnh và dứt khoát hết xuống thấp.';
+        return 'Nói dứt khoát và ngắn gọn hơn.';
+    }
+    return 'Đọc ngắn và nhẹ.';
+  }
+  function soundDiag(s) {
+    if (s.heardOk === null) return null;
+    if (s.heardOk && !s.heardAs) return null;
+    if (s.heardOk && s.heardAs) {
+      var th = toneOf(s.hp);
+      if (th === s.exp || th === s.cite || !s.exp) return null;
+      return { kind: 'tone', did: 'máy nghe thành chữ ' + s.hc + ' (' + s.hp + '), tức là âm đúng nhưng thanh nghe ra là ' + TONE_NAME[th] };
+    }
+    if (s.hp) {
+      var a = splitPy(s.py), b = splitPy(s.hp), parts = [], tips = [];
+      if (a.ini !== b.ini) { parts.push('âm đầu nghe như "' + (b.ini || 'không có') + '" thay vì "' + (a.ini || 'không có') + '"'); if (INI_TIP[a.ini]) tips.push(INI_TIP[a.ini]); }
+      if (a.fin !== b.fin) { parts.push('vần nghe như "' + b.fin + '" thay vì "' + a.fin + '"'); var ft = finTip(a.fin); if (ft) tips.push(ft); else tips.push('vần "' + a.fin + '": nghe chậm chữ mẫu và bắt chước khẩu hình'); }
+      if (!parts.length) return null;
+      return { kind: 'sound', did: 'máy nghe thành chữ ' + s.hc + ' (' + s.hp + '): ' + parts.join(', '), fix: tips.map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1) + '.'; }).join(' ') };
+    }
+    return { kind: 'sound', did: 'máy không nghe ra chữ này, có thể chị đọc lướt quá nhanh hoặc bỏ mất chữ', fix: 'Đọc rõ từng chữ, đừng nuốt chữ. ' + soundTip(s.py).charAt(0).toUpperCase() + soundTip(s.py).slice(1) };
+  }
+  function diagnose(s, ctx) {
+    var d = { need: needText(s), did: '', fix: '', toneBad: false, soundBad: false };
+    var sd = soundDiag(s), t = s.tone, dids = [], fixes = [];
+    if (t && s.exp) {
+      var tb = t.score < 75;
+      d.toneBad = tb;
+      if (!tb && sd && sd.kind === 'sound') dids.push('thanh điệu đúng');
+      else dids.push(didText(t, ctx) + (t.detected !== s.exp && t.margin > 0.5 ? ', nên nghe giống ' + TONE_NAME[t.detected] : tb ? '' : ', đúng hướng'));
+      if (tb) fixes.push(fixTone(s, ctx));
+    }
+    if (sd) {
+      dids.push(sd.did);
+      if (sd.kind === 'sound') { d.soundBad = true; fixes.push(sd.fix); }
+      else if (!t) { d.toneBad = true; fixes.push('Chú ý ' + TONE_NAME[s.exp] + ': ' + TONE_HOW[s.exp] + '.'); }
+    }
+    if (s.dur != null && s.dur < 0.1 && s.exp) { dids.push('chữ đọc rất ngắn, bị lướt'); fixes.push('Kéo dài chữ này thêm một chút để đủ thời gian lên xuống giọng.'); }
+    if (!dids.length) dids.push(s.score == null ? 'máy chưa đo được chữ này' : 'đúng');
+    d.did = dids.join('; ');
+    d.fix = fixes.join(' ');
+    return d;
+  }
+
+  /* ---------- Lời nhận xét (chữ) ---------- */
   function teacher(r, items) {
-    var out = [], n = items.length;
-    var open = r.pron >= 90 ? 'Rất tốt! Câu này chị nói gần như chuẩn rồi.' : r.pron >= 75 ? 'Khá tốt! Chỉ còn vài chỗ nhỏ cần chỉnh.' :
-      r.pron >= 55 ? 'Được rồi, nhưng còn mấy chỗ cô muốn chị sửa.' : 'Mình luyện lại câu này nhé, cô chỉ từng chỗ cho chị.';
-    out.push({ kind: 'open', text: open });
-    var probs = r.syl.map(function (s, i) { return { s: s, i: i }; }).filter(function (o) { return o.s.score != null && o.s.score < 75; })
-      .sort(function (a, b) { return a.s.score - b.s.score; }).slice(0, 3);
-    probs.forEach(function (o) {
-      var s = o.s, t = s.tone, lab = s.ch + ' (' + s.py + ')';
-      if (s.heardOk === false) {
-        out.push({ kind: 'fix', i: o.i, text: 'Chữ ' + lab + ': máy chưa nghe ra chữ này. Chú ý ' + soundTip(s.py) + '.' });
-      } else if (t && t.detected !== s.exp && t.margin > 0.5) {
-        var why = s.exp !== s.cite ? ' (chữ này đứng trước một thanh 3 khác nên đọc thành thanh 2)' : '';
-        out.push({ kind: 'fix', i: o.i, text: 'Chữ ' + lab + ': chị đọc ' + t.shape + ', nghe giống ' + TONE_NAME[t.detected] + '. Chữ này là ' + TONE_NAME[s.exp] + why + ': ' + TONE_HOW[s.exp] + '.' });
-      } else if (t) {
-        out.push({ kind: 'fix', i: o.i, text: 'Chữ ' + lab + ': thanh điệu chưa rõ. ' + TONE_NAME[s.exp].charAt(0).toUpperCase() + TONE_NAME[s.exp].slice(1) + ' cần ' + TONE_HOW[s.exp] + '.' });
-      } else if (s.heardAs) {
-        out.push({ kind: 'fix', i: o.i, text: 'Chữ ' + lab + ': máy nghe thành "' + s.heardAs + '". Có thể sai thanh, chị ' + TONE_HOW[s.exp] + '.' });
-      }
-    });
-    var sandhi = r.syl.filter(function (s) { return s.exp !== s.cite && s.cite === 3; });
-    if (sandhi.length && !probs.some(function (o) { return o.s.exp !== o.s.cite; })) {
-      var good = sandhi.every(function (s) { return !s.tone || s.tone.detected === 2 || s.tone.score >= 70; });
-      out.push({ kind: good ? 'good' : 'note', text: (good ? 'Chị biến điệu thanh 3 đúng rồi: ' : 'Nhớ biến điệu: ') + sandhi.map(function (s) { return s.ch; }).join(', ') + ' đứng trước thanh 3 nên đọc thành thanh 2.' });
+    var out = [];
+    var bad = r.syl.map(function (s, i) { return { s: s, i: i }; }).filter(function (o) { return o.s.score != null && o.s.score < 80 && (o.s.diag.fix || o.s.diag.toneBad || o.s.diag.soundBad); })
+      .sort(function (a, b) { return a.s.score - b.s.score; });
+    var nTone = bad.filter(function (o) { return o.s.diag.toneBad; }).length, nSound = bad.filter(function (o) { return o.s.diag.soundBad; }).length;
+    var sum;
+    if (!bad.length) sum = r.pron >= 90 ? 'Câu này chị nói chuẩn rồi, cả âm và thanh điệu đều đúng.' : 'Các chữ đều đúng hướng, chỉ cần nói rõ và tự tin hơn.';
+    else {
+      var cat = [];
+      if (nTone) cat.push(nTone + ' chữ sai thanh điệu');
+      if (nSound) cat.push(nSound + ' chữ sai âm');
+      sum = (bad.length === r.syl.length ? 'Cả ' + bad.length + ' chữ đều cần sửa: ' : 'Chị cần sửa ' + bad.length + ' chữ: ') + cat.join(' và ') + '.';
     }
-    if (r.pauses > 0) out.push({ kind: 'note', text: 'Chị ngắt quãng ' + r.pauses + ' lần giữa câu. Thử nói liền một hơi, đều nhịp như câu mẫu.' });
-    var best = r.syl.filter(function (s) { return s.score >= 90; });
-    if (best.length && r.pron < 90 && best.length < n) out.push({ kind: 'good', text: 'Đọc hay: ' + best.slice(0, 3).map(function (s) { return s.ch; }).join(' ') + '. Giữ nguyên như vậy nhé.' });
-    if (r.pron < 90) {
-      var focus = probs.length ? probs.map(function (o) { return o.s.ch; }).join(', ') : '';
-      out.push({ kind: 'next', text: focus ? 'Bấm "Tập lại", nghe cô đọc mẫu, chú ý chữ ' + focus + ', rồi nói lại một lần nữa.' : 'Bấm "Tập lại" rồi nói lại cho thật rõ nhé.' });
-    }
+    out.push({ kind: 'sum', text: sum });
+    bad.forEach(function (o) { out.push({ kind: 'fix', i: o.i, ch: o.s.ch, py: o.s.py, score: o.s.score, need: o.s.diag.need, did: o.s.diag.did, fix: o.s.diag.fix }); });
+    if (r.range != null && items.length > 2 && r.range < 3.5 && nTone >= 2) out.push({ kind: 'note', text: 'Cả câu giọng chị lên xuống rất ít, nghe đều đều. Tiếng Trung cần lên cao và xuống thấp rõ hơn tiếng Việt nhiều, chị mạnh dạn hơn nhé.' });
+    if (r.pauses > 0) out.push({ kind: 'note', text: 'Chị ngắt hơi ' + r.pauses + ' lần giữa câu. Nói liền một hơi, đều nhịp như câu mẫu.' });
+    else if (r.rate != null && r.rate < 1.6 && items.length > 2) out.push({ kind: 'note', text: 'Chị nói chậm và tách từng chữ. Khi đã quen, nói liền mạch hơn cho tự nhiên.' });
+    var sandhi = r.syl.filter(function (s) { return s.exp !== s.cite && s.cite === 3 && !(s.diag.toneBad); });
+    var goodCh = r.syl.filter(function (s) { return s.score != null && s.score >= 80; }).map(function (s) { return s.ch; });
+    if (bad.length && goodCh.length) out.push({ kind: 'good', text: 'Đã đúng: ' + goodCh.join(' ') + (sandhi.length ? ' (biến điệu thanh 3 ở chữ ' + sandhi.map(function (s) { return s.ch; }).join(', ') + ' chuẩn rồi)' : '') + '.' });
+    else if (!bad.length && sandhi.length) out.push({ kind: 'good', text: 'Biến điệu thanh 3 ở chữ ' + sandhi.map(function (s) { return s.ch; }).join(', ') + ' chuẩn rồi.' });
     return out;
   }
 
   /* ---------- Lời cô giảng bằng giọng nói ----------
-     Trả về các đoạn để đọc lần lượt: đoạn tiếng Việt và đoạn chữ Hán (zh: true) đọc bằng giọng tiếng Trung. */
-  var TONE_SPOKEN = [
-    'Chữ này đọc nhẹ và ngắn thôi, không nhấn.',
-    'Thanh 1 thì chị giữ giọng cao và đều, kéo ngang ra, không lên cũng không xuống, giống như hát một nốt cao.',
-    'Thanh 2 giống dấu sắc trong tiếng Việt. Chị bắt đầu ở giọng vừa rồi đưa lên cao, giống khi đọc chữ "má".',
-    'Thanh 3 giống dấu hỏi trong tiếng Việt. Chị hạ giọng xuống thật thấp, giống khi đọc chữ "mả".',
-    'Thanh 4 giống dấu nặng nhưng mạnh hơn. Chị bắt đầu từ giọng cao rồi cho rơi mạnh xuống, thật dứt khoát, giống khi ra lệnh "Đi!".'
-  ];
+     Các đoạn đọc lần lượt: tiếng Việt, và chữ Hán (zh: true) đọc bằng giọng tiếng Trung. Mỗi ý chỉ nói một lần. */
   function speechParts(r, items) {
     var P = [], vi = function (t) { P.push({ t: t }); }, zh = function (t) { P.push({ t: t, zh: true }); };
-    vi('Chị được ' + r.pron + ' điểm.');
-    vi(r.pron >= 90 ? 'Rất tốt! Câu này chị nói gần như chuẩn rồi, cô khen chị.' : r.pron >= 75 ? 'Khá tốt! Chỉ còn một vài chỗ nhỏ thôi, cô chỉ cho chị nhé.' :
-      r.pron >= 55 ? 'Được rồi, nhưng còn mấy chỗ chị cần sửa. Chị nghe cô giải thích nhé.' : 'Câu này mình cần luyện thêm. Chị đừng lo, cô chỉ từng chỗ một nhé.');
+    var com = r.comments, fixes = com.filter(function (c) { return c.kind === 'fix'; });
     var chars = items.map(function (it) { return it.ch; });
-    var probs = r.syl.map(function (s, i) { return { s: s, i: i }; }).filter(function (o) { return o.s.score != null && o.s.score < 75; })
-      .sort(function (a, b) { return a.s.score - b.s.score; }).slice(0, 2);
-    probs.forEach(function (o, k) {
-      var s = o.s, t = s.tone, sandhi = s.exp !== s.cite;
-      var demo = sandhi && o.i + 1 < chars.length ? chars[o.i] + chars[o.i + 1] : s.ch;
-      vi(k === 0 ? 'Đầu tiên là chữ' : 'Tiếp theo là chữ'); zh(s.ch);
-      if (s.heardOk === false) {
-        vi('Chữ này cô chưa nghe rõ. Chị chú ý ' + soundTip(s.py).replace(':', ',') + '.');
-      } else if (t && t.detected !== s.exp && t.margin > 0.5) {
-        vi('Chị đang đọc giọng ' + t.shape + ', nên nghe giống ' + TONE_NAME[t.detected] + '. Nhưng chữ này phải đọc ' + TONE_NAME[s.exp] + '.'
-          + (sandhi ? ' Vì nó đứng ngay trước một chữ thanh 3 khác, nên mình đổi thành thanh 2.' : ''));
-        vi(TONE_SPOKEN[s.exp]);
-      } else if (t) {
-        vi('Thanh điệu của chữ này chưa rõ ràng.'); vi(TONE_SPOKEN[s.exp]);
-      } else {
-        vi('Chữ này chưa chuẩn. ' + TONE_SPOKEN[s.exp]);
-      }
-      vi('Chị nghe cô đọc nhé.'); zh(demo); zh(demo);
+    vi('Chị được ' + r.pron + ' điểm. ' + com[0].text);
+    fixes.slice(0, 3).forEach(function (c, k) {
+      var s = r.syl[c.i], sandhi = s.exp !== s.cite && s.cite === 3;
+      vi(k === 0 ? 'Chữ thứ nhất cần sửa là' : k === 1 ? 'Chữ thứ hai là' : 'Chữ thứ ba là'); zh(c.ch);
+      vi('Chữ này cần đọc ' + c.need + '.');
+      vi('Chị đã đọc: ' + c.did.replace(/máy nghe thành chữ [^(;]*\([^)]*\)(: |, tức là )/g, '') + '.');   // bỏ chữ Hán, pinyin khi đọc bằng giọng Việt
+      if (c.fix) vi('Cách sửa: ' + c.fix);
+      vi('Chị nghe cô đọc đúng nhé.'); zh(sandhi && c.i + 1 < chars.length ? chars[c.i] + chars[c.i + 1] : c.ch);
     });
-    var sandhiAll = r.syl.filter(function (s) { return s.exp !== s.cite && s.cite === 3; });
-    if (sandhiAll.length && !probs.some(function (o) { return o.s.exp !== o.s.cite; }) && sandhiAll.every(function (s) { return !s.tone || s.tone.detected === 2 || s.tone.score >= 70; }))
-      vi('Chỗ hai thanh 3 đứng liền nhau, chị đã đổi chữ đầu thành thanh 2, đúng rồi, giỏi lắm.');
-    if (r.pauses > 0) vi('Chị còn ngắt hơi ' + r.pauses + ' lần giữa câu. Lần sau chị nói liền một hơi, đều nhịp như cô đọc nhé.');
-    if (probs.length && r.pron < 90) vi('Những chữ còn lại chị đọc tốt rồi.');
-    vi(r.pron < 90 ? 'Bây giờ chị bấm nút Tập lại, nghe cô đọc mẫu, rồi nói lại một lần nữa nhé.' : 'Chị bấm nút Tiếp tục để sang câu tiếp theo nhé.');
+    if (fixes.length > 3) vi('Còn ' + (fixes.length - 3) + ' chữ nữa, chị xem phần chữ bên dưới nhé.');
+    com.filter(function (c) { return c.kind === 'note'; }).forEach(function (c) { vi(c.text); });
+    if (r.pron < 90 && fixes.length) vi('Chị bấm Tập lại để thử lần nữa nhé.');
     return P;
   }
 
