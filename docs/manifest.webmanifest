@@ -1,6 +1,6 @@
 {
-  "name": "Luyện nói tiếng Trung",
-  "short_name": "Tiếng Trung",
+  "name": "Nói Tiếng Trung",
+  "short_name": "Nói Tiếng Trung",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
